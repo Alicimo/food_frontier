@@ -1,0 +1,63 @@
+name: Test and deploy Food Frontier
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: food-frontier-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.13'
+      - run: uv run --locked ruff check src tests
+      - run: uv run --locked pytest -q
+      - run: uv run --locked --group browser playwright install --with-deps --only-shell chromium
+      - name: Test the fixture on pull requests and non-main branches
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+        run: uv run --locked --group browser python tests/browser.py
+      - name: Download Open Food Facts and build the Austrian snapshot
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          HF_HUB_DOWNLOAD_TIMEOUT: '120'
+        run: |
+          uv run --locked food-frontier download
+          uv run --locked food-frontier build
+      - name: Test the fixture and the generated site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: uv run --locked --group browser python tests/browser.py dist
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        id: deployment

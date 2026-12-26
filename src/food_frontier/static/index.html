@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Food Frontier · Austria</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="plotly.js"></script>
+    <script defer src="products.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
+      <symbol id="download" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+      </symbol>
+      <symbol id="search" viewBox="0 0 24 24">
+        <circle cx="10.5" cy="10.5" r="7" />
+        <path d="m16 16 5 5" />
+      </symbol>
+      <symbol id="bars" viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m5 7V8" /></symbol>
+      <symbol id="trend" viewBox="0 0 24 24"><path d="M3 19 9 10l5 2 7-8m-6 0h6v6" /></symbol>
+      <symbol id="info" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 16v-5m0-3v.1" />
+      </symbol>
+    </svg>
+    <header>
+      <nav class="wrap">
+        <div class="brand"><img src="mark.svg" width="36" height="36" alt="" />Food Frontier</div>
+        <span class="region"><i></i>Austria</span>
+        <button id="about" aria-label="How it works">
+          <svg><use href="#info" /></svg>How it works
+        </button>
+        <button id="downloads" class="primary">
+          <svg><use href="#download" /></svg>Get data
+        </button>
+      </nav>
+    </header>
+    <main class="wrap">
+      <div class="intro">
+        <div>
+          <h1>Protein vs. calories</h1>
+          <p>
+            Find products with more protein for fewer calories. Compare per 100 g or 100 ml as sold.
+          </p>
+        </div>
+        <span class="stamp" id="stamp"></span>
+      </div>
+      <div class="filters">
+        <div class="category">
+          <button
+            id="category"
+            aria-label="Choose food category"
+            aria-haspopup="dialog"
+            aria-expanded="false"
+            disabled
+          >
+            <svg><use href="#bars" /></svg><b id="chosen">Loading…</b
+            ><svg><use href="#down" /></svg>
+          </button>
+          <div id="picker" hidden role="dialog" aria-label="Food categories">
+            <input
+              type="search"
+              id="find"
+              aria-label="Search categories"
+              placeholder="Search categories…"
+              autocomplete="off"
+            />
+            <div id="choices"></div>
+          </div>
+        </div>
+        <label class="search"
+          ><svg><use href="#search" /></svg
+          ><input
+            type="search"
+            aria-label="Search products or brands"
+            placeholder="Search products or brands…"
+            id="query"
+        /></label>
+        <div class="switch" aria-label="Show products" role="group">
+          <button id="all" aria-pressed="true">All products</button
+          ><button id="only" aria-pressed="false">Frontier only</button>
+        </div>
+      </div>
+      <div class="shortcuts" id="quick"></div>
+      <div id="loading" role="status">Loading Austrian food data…</div>
+      <div id="explorer" hidden>
+        <section class="panels">
+          <div class="card plot">
+            <div class="cardhead">
+              <h2 id="chartTitle"></h2>
+              <span class="count" id="plotCount"></span>
+              <div class="legend"><span>Product</span><span>Frontier</span></div>
+            </div>
+            <div
+              id="chart"
+              role="img"
+              aria-label="Scatter plot of calories versus protein. Frontier products are listed alongside."
+            ></div>
+            <div class="caption">
+              <span id="coverage"></span><button id="reset">Reset zoom</button>
+            </div>
+          </div>
+          <aside class="card">
+            <div class="cardhead">
+              <svg><use href="#trend" /></svg>
+              <h2>Pareto frontier</h2>
+              <span class="count" id="total"></span>
+            </div>
+            <p>For each of these products, getting more protein means taking in more calories.</p>
+            <div class="rank"><span>Product</span><span>kcal</span><span>Protein</span></div>
+            <div id="best"></div>
+          </aside>
+        </section>
+        <section class="card table">
+          <div class="cardhead">
+            <h2>Products</h2>
+            <span id="nRows" class="count"></span
+            ><button id="export">
+              <svg><use href="#download" /></svg>Export CSV
+            </button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr id="columns"></tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+          <div class="paging">
+            <span id="range"></span><button id="prev">Previous</button
+            ><button id="next">Next</button>
+          </div>
+        </section>
+      </div>
+    </main>
+    <footer class="wrap">
+      <span
+        >Data from <a href="https://world.openfoodfacts.org/">Open Food Facts</a> contributors ·
+        <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a></span
+      ><span>Reported for sale in Austria. Local stock may vary.</span>
+    </footer>
+    <dialog id="modal">
+      <form method="dialog"><button class="close" aria-label="Close">×</button></form>
+      <div id="body"></div>
+    </dialog>
+  </body>
+</html>
