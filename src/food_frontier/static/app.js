@@ -48,28 +48,15 @@ function frontier(products) {
   return result;
 }
 
-let meta,
-  categories,
+let categories,
   category,
   products,
   shown = [],
   best = new Set(),
   only = false;
-let page = 0,
-  sortKey = "ratio",
-  ascending = false;
-const pageSize = 20;
-const columns = [
-  ["name", "Product"],
-  ["quantity", "Package"],
-  ["kcal", "Calories (kcal)"],
-  ["protein", "Protein (g)"],
-  ["ratio", "g / 100 kcal"],
-  ["optimal", "Frontier"],
-];
 
 function init(data) {
-  meta = data.metadata;
+  const meta = data.metadata;
   categories = data.categories.map(([tag, label], id) => ({
     id,
     tag,
@@ -202,7 +189,7 @@ function update() {
   const valid = selected.filter((p) => !p.issues);
   const line = frontier(valid);
   best = new Set(line);
-  shown = only ? [...line] : valid;
+  shown = only ? line : valid;
   $("all").setAttribute("aria-pressed", String(!only));
   $("only").setAttribute("aria-pressed", String(only));
   $("coverage").textContent =
@@ -213,11 +200,10 @@ function update() {
   $("chartTitle").textContent = category.label;
   $("plotCount").textContent = fmt(shown.length);
   $("total").textContent = fmt(line.length);
+  $("export").disabled = !shown.length;
   $("best").replaceChildren(...line.map(productRow));
   $("best").scrollTop = 0;
   plot(shown, line);
-  page = 0;
-  renderTable();
 }
 
 function productRow(p) {
@@ -228,7 +214,12 @@ function productRow(p) {
     node("small", [p.brand, p.quantity].filter(Boolean).join(" · ") || p.code),
   );
   row.title = p.name;
-  row.append(title, node("span", fmt(p.kcal)), node("strong", fmt(p.protein) + " g"));
+  row.append(
+    title,
+    node("strong", fmt(p.protein) + " g"),
+    node("span", fmt(p.kcal)),
+    node("span", p.ratio == null ? "—" : fmt(p.ratio) + " g", "ratio"),
+  );
   return row;
 }
 
@@ -319,78 +310,13 @@ function plot(points, line) {
   chart.on("plotly_click", (event) => {
     const group = groups.get(event.points[0].customdata);
     if (!group) return;
-    if (group.length === 1) details(group[0]);
-    else modal("Products at this point", ...group.map(productRow));
+    if (group.length === 1) return details(group[0]);
+    const headings = document.querySelector("aside .rank").cloneNode(true);
+    modal("Products at this point", headings, ...group.map(productRow));
   });
 }
 $("reset").onclick = () =>
   Plotly.relayout($("chart"), { "xaxis.autorange": true, "yaxis.autorange": true });
-
-function value(p, key) {
-  return key === "optimal" ? Number(best.has(p)) : p[key];
-}
-function renderTable() {
-  shown.sort((a, b) => {
-    const x = value(a, sortKey),
-      y = value(b, sortKey);
-    if (x == null || y == null) return Number(x == null) - Number(y == null);
-    return (ascending ? 1 : -1) * (typeof x === "string" ? x.localeCompare(y) : x - y);
-  });
-  $("columns").replaceChildren(
-    ...columns.map(([key, title]) => {
-      const th = node("th");
-      const active = sortKey === key;
-      if (active) th.setAttribute("aria-sort", ascending ? "ascending" : "descending");
-      th.append(
-        button(title + (active ? (ascending ? " ↑" : " ↓") : ""), () => {
-          ascending = active ? !ascending : ["name", "quantity", "kcal"].includes(key);
-          sortKey = key;
-          page = 0;
-          renderTable();
-        }),
-      );
-      return th;
-    }),
-  );
-  $("nRows").textContent = fmt(shown.length);
-  $("rows").replaceChildren();
-  const start = page * pageSize;
-  for (const p of shown.slice(start, start + pageSize)) {
-    const row = node("tr");
-    const name = node("td");
-    name.append(
-      button(p.name, () => details(p)),
-      node("small", p.brand || p.code),
-    );
-    row.append(
-      name,
-      node("td", p.quantity || "—"),
-      node("td", fmt(p.kcal)),
-      node("td", fmt(p.protein)),
-      node("td", p.ratio == null ? "—" : fmt(p.ratio)),
-      best.has(p) ? node("td", "Yes", "dot") : node("td", "—"),
-    );
-    $("rows").append(row);
-  }
-  $("prev").disabled = page === 0;
-  $("next").disabled = start + pageSize >= shown.length;
-  $("export").disabled = !shown.length;
-  $("range").textContent = shown.length
-    ? fmt(start + 1) +
-      "–" +
-      fmt(Math.min(start + pageSize, shown.length)) +
-      " of " +
-      fmt(shown.length)
-    : "No products";
-}
-$("prev").onclick = () => {
-  page--;
-  renderTable();
-};
-$("next").onclick = () => {
-  page++;
-  renderTable();
-};
 
 $("export").onclick = () => {
   const rows = [
@@ -408,7 +334,8 @@ $("export").onclick = () => {
       "source_url",
     ],
   ];
-  for (const p of shown)
+  // Keep the CSV ordered by protein per 100 kcal, with undefined ratios last.
+  for (const p of shown.toSorted((a, b) => (b.ratio ?? -1) - (a.ratio ?? -1)))
     rows.push([
       p.code,
       p.name,
@@ -462,36 +389,15 @@ $("about").onclick = () =>
     ),
     node(
       "p",
-      "Category and search filters recalculate the frontier. Drag to zoom and use Reset zoom to return.",
+      "The bold column shows protein per 100 g of food or 100 ml of liquid. The last column shows protein per 100 kcal. A dash means the product has zero calories.",
+    ),
+    node(
+      "p",
+      "Category and search filters recalculate the frontier. Drag to zoom and use Reset zoom to return. Export CSV saves the current selection. Choose Frontier only to export just those products.",
     ),
     node(
       "p",
       "Community records can include unusual category assignments or outdated products. Missing or suspect nutrition is excluded from comparisons. Check the original label before relying on a result.",
-    ),
-  );
-$("downloads").onclick = () =>
-  modal(
-    "Austrian product data",
-    node(
-      "p",
-      "Download the full comparison dataset, including products excluded from the chart, original category tags, stores and quality flags.",
-    ),
-    ...[
-      ["Download CSV", "products.csv"],
-      ["Download SQLite", "food.sqlite"],
-    ].map(([label, file]) => {
-      const a = link(label, file);
-      a.download = file;
-      return a;
-    }),
-    node(
-      "p",
-      "Open Food Facts contributors · ODbL 1.0" +
-        (meta ? " · " + (meta.snapshot || meta.built).slice(0, 10) : ""),
-    ),
-    node(
-      "p",
-      "For a filtered CSV, use Export CSV above the product table. Import barcodes as text to keep leading zeros.",
     ),
   );
 try {

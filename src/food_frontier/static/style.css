@@ -85,7 +85,6 @@ nav,
 .intro,
 .cardhead,
 .caption,
-.paging,
 footer,
 .legend,
 .shortcuts {
@@ -117,8 +116,6 @@ nav {
   background: linear-gradient(#e7444c 33%, white 33% 67%, #e7444c 67%);
 }
 .primary,
-.paging button,
-#export,
 .link {
   border-radius: 9px;
   padding: 9px 15px;
@@ -157,7 +154,6 @@ p,
 .stamp,
 .caption,
 footer,
-.paging,
 .shortcuts {
   color: var(--muted);
 }
@@ -167,7 +163,6 @@ p {
 .stamp,
 .caption,
 footer,
-.paging,
 .shortcuts {
   font-size: 13px;
 }
@@ -287,8 +282,7 @@ footer,
   overflow-wrap: anywhere;
 }
 #choices button:hover,
-.item:hover,
-tr:hover {
+.item:hover {
   background: var(--paper);
 }
 #choices span {
@@ -297,7 +291,7 @@ tr:hover {
 }
 .panels {
   display: grid;
-  grid-template-columns: minmax(0, 2.1fr) minmax(345px, 1fr);
+  grid-template-columns: minmax(0, 1.6fr) minmax(420px, 1fr);
   gap: 20px;
 }
 .card {
@@ -337,8 +331,7 @@ h2 {
   align-items: center;
   gap: 6px;
 }
-.legend span:before,
-.dot:before {
+.legend span:before {
   content: "";
   width: 9px;
   height: 9px;
@@ -346,8 +339,7 @@ h2 {
   display: inline-block;
   background: #489d8b;
 }
-.legend span + span:before,
-.dot:before {
+.legend span + span:before {
   background: #e7602d;
 }
 #chart {
@@ -381,6 +373,7 @@ aside {
   contain: size;
 }
 aside .cardhead {
+  flex-wrap: wrap;
   padding-bottom: 0;
 }
 aside .cardhead svg {
@@ -389,6 +382,7 @@ aside .cardhead svg {
   height: 22px;
 }
 aside .count {
+  margin-left: auto;
   background: #fff0e8;
   color: #b74517;
 }
@@ -399,7 +393,7 @@ aside p {
 .rank,
 .item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 42px 62px;
+  grid-template-columns: minmax(0, 1fr) 68px 50px 76px;
   align-items: center;
   text-align: right;
   gap: 7px;
@@ -408,8 +402,7 @@ aside p {
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
-.rank,
-th {
+.rank {
   background: #f7f9f7;
   color: #62726a;
   font-size: 12px;
@@ -442,73 +435,20 @@ th {
 .item b {
   font-weight: 600;
 }
-.item small,
-td small {
+.item small {
   color: var(--muted);
   font-weight: 400;
   font-size: 13px;
 }
+.rank strong,
 .item strong {
   color: var(--green);
 }
-.table {
-  margin-top: 20px;
+.item strong {
+  font-size: 1.1em;
 }
-.table .cardhead {
-  padding-block: 16px;
-}
-#export {
-  margin-left: auto;
-  padding: 7px 12px;
-  font-size: 13px;
-}
-.scroll {
-  overflow: auto;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-  white-space: nowrap;
-  text-align: right;
-  font-size: 14px;
-  font-variant-numeric: tabular-nums;
-}
-td,
-th {
-  padding: 12px 24px 12px 0;
-  border-block: 1px solid #e9eee9;
-}
-th button {
-  font-size: 13px;
-}
-td:first-child,
-th:first-child {
-  padding-left: 24px;
-  text-align: left;
-  white-space: normal;
-  min-width: 200px;
-  max-width: 380px;
-}
-td button {
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-td small {
-  display: block;
-}
-.dot:before {
-  margin-right: 6px;
-}
-.paging {
-  padding: 15px 24px;
-  gap: 10px;
-}
-.paging span {
-  margin-right: auto;
-}
-.paging button {
-  font-size: 13px;
-  padding: 6px 12px;
+.item .ratio {
+  color: var(--muted);
 }
 footer.wrap {
   justify-content: space-between;
@@ -544,6 +484,7 @@ dialog a {
   display: inline-block;
   margin: 7px 10px 3px 0;
 }
+dialog .rank,
 dialog .item {
   padding-inline: 0;
 }
@@ -654,12 +595,26 @@ dialog .item {
   }
   aside p,
   .item,
-  .rank,
-  .paging {
+  .rank {
     padding-inline: 15px;
   }
-  td:first-child,
-  th:first-child {
-    padding-left: 15px;
+  .item,
+  .rank {
+    grid-template-columns: minmax(0, 1fr) 60px 44px 74px;
+    gap: 5px;
+  }
+  .item {
+    font-size: 13px;
+  }
+}
+@media (max-width: 360px) {
+  nav {
+    gap: 9px;
+  }
+  #export svg {
+    display: none;
+  }
+  dialog {
+    padding-inline: 15px;
   }
 }

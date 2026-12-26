@@ -39,13 +39,15 @@ jobs:
         run: |
           uv run --locked food-frontier download
           uv run --locked food-frontier build
+          mkdir public
+          cp dist/{index.html,style.css,mark.svg,app.js,plotly.js,products.js} public/
       - name: Test the fixture and the generated site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        run: uv run --locked --group browser python tests/browser.py dist
+        run: uv run --locked --group browser python tests/browser.py public
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
-          path: dist
+          path: public
 
   deploy:
     needs: build

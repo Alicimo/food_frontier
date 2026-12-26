@@ -34,8 +34,8 @@
         <button id="about" aria-label="How it works">
           <svg><use href="#info" /></svg>How it works
         </button>
-        <button id="downloads" class="primary">
-          <svg><use href="#download" /></svg>Get data
+        <button id="export" class="primary" title="Export the current selection" disabled>
+          <svg><use href="#download" /></svg>Export CSV
         </button>
       </nav>
     </header>
@@ -44,7 +44,7 @@
         <div>
           <h1>Protein vs. calories</h1>
           <p>
-            Find products with more protein for fewer calories. Compare per 100 g or 100 ml as sold.
+            Find products with more protein for fewer calories. Compare per 100 g of food or 100 ml of liquid as sold.
           </p>
         </div>
         <span class="stamp" id="stamp"></span>
@@ -108,33 +108,17 @@
             <div class="cardhead">
               <svg><use href="#trend" /></svg>
               <h2>Pareto frontier</h2>
-              <span class="count" id="total"></span>
+              <span class="count" id="total" aria-live="polite"></span>
             </div>
             <p>For each of these products, getting more protein means taking in more calories.</p>
-            <div class="rank"><span>Product</span><span>kcal</span><span>Protein</span></div>
+            <div class="rank">
+              <span>Product</span>
+              <strong title="Per 100 ml for liquids">Protein<br />per 100 g</strong>
+              <span>kcal</span>
+              <span>Protein<br />per 100 kcal</span>
+            </div>
             <div id="best"></div>
           </aside>
-        </section>
-        <section class="card table">
-          <div class="cardhead">
-            <h2>Products</h2>
-            <span id="nRows" class="count"></span
-            ><button id="export">
-              <svg><use href="#download" /></svg>Export CSV
-            </button>
-          </div>
-          <div class="scroll">
-            <table>
-              <thead>
-                <tr id="columns"></tr>
-              </thead>
-              <tbody id="rows"></tbody>
-            </table>
-          </div>
-          <div class="paging">
-            <span id="range"></span><button id="prev">Previous</button
-            ><button id="next">Next</button>
-          </div>
         </section>
       </div>
     </main>

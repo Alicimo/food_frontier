@@ -7,7 +7,8 @@ search a product, brand or barcode, then select a dot to inspect the product and
 Open Food Facts entry. The orange line connects the Pareto frontier. A product drops
 off the frontier if another has at least as much protein and at most as many calories,
 with a strict improvement in at least one measure. Exact ties share a dot and remain
-separate products in the list. The chart and table recalculate with every search.
+separate products in the list. Each frontier row highlights protein per 100 g
+of food or 100 ml of liquid. The last column shows protein per 100 kcal.
 
 ## Run locally
 
@@ -22,7 +23,8 @@ uv run food-frontier serve
 
 Open <http://127.0.0.1:8000/> or double-click `dist/index.html`. Use
 `serve --port 8080` for another local port. All chart assets are included in the
-build. To host it statically, copy the complete contents of `dist/` together.
+build. To host it statically, copy the contents of `dist/` except `food.sqlite`
+and `products.csv`.
 The output directory is generated and replaced on each successful build.
 
 The first download caches the [official Parquet snapshot](https://huggingface.co/datasets/openfoodfacts/product-database)
@@ -36,7 +38,7 @@ to reproduce a particular revision. No scheduled refresh is required.
 [The Pages workflow](https://github.com/Alicimo/food_frontier/actions/workflows/pages.yml)
 runs on pushes to `main`, every Monday at 04:17 UTC, and on manual dispatch.
 It downloads the current snapshot, builds and tests the explorer, and publishes
-only `dist/`. Pull requests use the small offline fixture and do not deploy.
+only the browser assets. Pull requests use the small offline fixture and do not deploy.
 A failed build leaves the previous site in place.
 
 ## Data and coverage
@@ -66,11 +68,13 @@ The chart omits obsolete records and products with the following issues.
 Other source warnings remain available for review. These checks cannot catch all
 incorrect labels or categories. Verify surprising results at the linked product.
 
-## Explore the downloads
+## Export and local data
 
-**Get data** offers the full Austrian comparison dataset, including rows omitted
-from the chart. **Export CSV** saves the current filtered comparison across all
-table pages with a frontier flag. Import barcodes as text to preserve leading zeros.
+**Export CSV** saves the current filtered comparison with a frontier flag.
+Select **Frontier only** to export just the Pareto subset. Import barcodes as
+text to preserve leading zeros.
+
+Local builds include three data files.
 
 - `food.sqlite` is the canonical snapshot. It contains products, categories,
   product_categories and metadata, including source revision and build counts.

@@ -30,12 +30,17 @@ def check(browser, root, mobile, real):
         def count(selector):
             return int(page.locator(selector).inner_text().replace(",", ""))
 
-        initial = count("#nRows")
-        winners = count("#total")
+        initial = count("#plotCount")
+        winners = page.locator("#best button").count()
+        assert count("#total") == winners
+        assert page.locator("aside .rank strong").inner_text() == "Protein\nper 100 g"
+        assert page.locator("table, #downloads").count() == 0
         print(root, mobile, initial, winners)
         assert 0 < winners < initial
         if not real:
             assert (initial, winners) == (5, 3)
+            assert page.locator("#best strong").all_text_contents() == ["4 g", "10 g", "10 g"]
+            assert page.locator("#best .ratio").all_text_contents() == ["8 g", "16.67 g", "16.67 g"]
             assert page.locator("#best b").all_text_contents() == ["Naturjoghurt", "Skyr", "Skyr 2"]
         assert page.evaluate("document.body.scrollWidth <= innerWidth")
         if not mobile:
@@ -52,8 +57,15 @@ def check(browser, root, mobile, real):
             const xs = document.getElementById("chart").data[1].x;
             return xs.every((x,i) => !i || x > xs[i-1]);
         }""")
+        with page.expect_download() as pending:
+            page.click("#export")
+        with open(pending.value.path()) as f:
+            selection = list(csv.DictReader(f))
+            assert len(selection) == initial
+            assert sum(p["frontier"] == "true" for p in selection) == winners
         page.click("#only")
-        assert count("#nRows") == winners
+        assert count("#total") == winners
+        assert count("#plotCount") == winners
         with page.expect_download() as pending:
             page.click("#export")
         with open(pending.value.path()) as f:
@@ -61,11 +73,15 @@ def check(browser, root, mobile, real):
             assert len(selection) == winners and all(p["frontier"] == "true" for p in selection)
         page.click("#all")
         page.fill("#query", "no product with this name 0x0000")
-        assert count("#nRows") == 0
+        assert count("#plotCount") == 0
+        assert count("#total") == 0
+        assert page.locator("#export").is_disabled()
         page.fill("#query", "Muhle" if not real else "skyr")
-        assert count("#nRows") > 0
+        assert count("#plotCount") > 0
         if not real:
             assert count("#total") == 1
+            assert page.locator("#best strong").inner_text() == "7 g"
+            assert page.locator("#best .ratio").inner_text() == "11.67 g"
         page.fill("#query", "")
         page.click("#category")
         page.fill("#find", "en:milks")
@@ -74,14 +90,13 @@ def check(browser, root, mobile, real):
         page.locator("#best button").first.click()
         assert "openfoodfacts.org/product/" in page.locator("dialog a").first.get_attribute("href")
         page.keyboard.press("Escape")
-        page.click("#downloads")
-        for file in ("products.csv", "food.sqlite"):
-            with page.expect_download() as download:
-                page.click(f'dialog a[download="{file}"]')
-            assert download.value.path().stat().st_size == (root / file).stat().st_size
         page.goto((root / "index.html").resolve().as_uri())
         page.wait_for_selector("#explorer:not([hidden])")
-        assert count("#nRows") == initial
+        assert count("#plotCount") == initial
+        if mobile:
+            page.set_viewport_size({"width": 320, "height": 720})
+            assert page.locator("#export").bounding_box()["height"] <= 42
+            assert page.evaluate("document.body.scrollWidth <= innerWidth")
         assert not errors, errors
         page.close()
         server.shutdown()
