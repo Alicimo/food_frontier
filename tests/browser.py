@@ -70,6 +70,15 @@ def check(browser, root, mobile, real):
         assert 0 < winners < initial
         if not real:
             assert (initial, winners) == (7, 3)
+            assert "11 products" in page.locator("#stamp").inner_text()
+            assert page.locator("#quick").get_by_text("Skyr", exact=True).count() == 0
+            page.click("#category")
+            assert count('#choices [title="all"] span') == 11
+            assert count('#choices [title="en:yogurts"] span') == 7
+            assert count('#choices [title="en:quarks"] span') == 1
+            page.fill("#find", "en:skyrs")
+            assert page.locator("#choices").inner_text() == "No matching categories"
+            page.keyboard.press("Escape")
             assert page.locator("#best strong").all_text_contents() == ["4 g", "10 g", "10 g"]
             assert page.locator("#best .ratio").all_text_contents() == ["8 g", "16.67 g", "16.67 g"]
             assert page.locator("#best b").all_text_contents() == ["Naturjoghurt", "Skyr", "Skyr 2"]
@@ -97,6 +106,12 @@ def check(browser, root, mobile, real):
             if not real:
                 zeros = [p for p in selection if float(p["protein_g_100"]) == 0]
                 assert len(zeros) == 2 and all(p["frontier"] == "false" for p in zeros)
+                assert not any(p["name"].startswith("Suspect") for p in selection)
+                page.fill("#query", "Suspect")
+                assert count("#plotCount") == count("#total") == 0
+                assert "3 excluded for data quality" in page.locator("#coverage").inner_text()
+                assert page.locator("#export").is_disabled()
+                page.fill("#query", "")
         page.click("#only")
         assert count("#total") == winners
         assert count("#plotCount") == winners
@@ -157,11 +172,18 @@ if __name__ == "__main__":
     with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
         browser = pw.chromium.launch()
         dest = Path(tmp) / "site"
+        units = product("000", "Suspect units", 50, 4, ("en:yogurts", "en:skyrs"))
+        units["nutriments"].append({"name": "energy-kj", "100g": 500})
+        fat = product("017", "Suspect fat", 40, 8)
+        fat["nutriments"].append({"name": "fat", "100g": 5})
         sample(
             Path(tmp) / "raw",
             dest,
             extra_products=[
-                product("012", "Zero", 0, 0),
+                units,
+                product("016", "Suspect protein", 4, 1.5),
+                fat,
+                product("012", "Zero", 0, 0, ("en:yogurts", "en:quarks")),
                 product("013", "Zero Plus", 12, 0),
                 product("000014", "Clever Käse & Kräuter", 80, 8, ("en:cheeses",))
                 | {"brands": "clever, Other", "stores": None},

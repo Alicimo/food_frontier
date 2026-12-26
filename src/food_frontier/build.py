@@ -18,7 +18,7 @@ from plotly.offline import get_plotlyjs
 from .download import SOURCE
 
 COUNTRY = "en:austria"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 3
 SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE products (
@@ -67,6 +67,22 @@ def display_name(names, code):
     return next(iter(by_lang.values()), code)
 
 
+def consistency_issues(kcal, kj, protein, fat):
+    """Check comparable as-sold values with allowances for label rounding."""
+    issues = []
+    if kj is not None:
+        converted = kj / 4.184
+        if abs(kcal - converted) > max(10, 0.20 * max(kcal, converted)):
+            issues.append("Reported kcal and kJ disagree")
+    # The chart's absolute rounding allowance can hide large ratios at low kcal.
+    protein_energy = 4 * protein
+    if protein_energy > 1.25 * kcal:
+        issues.append("Protein is too high for the reported calories")
+    if fat is not None and protein_energy + 9 * fat > kcal + max(10, 0.15 * kcal):
+        issues.append("Protein and fat exceed the reported calories")
+    return issues
+
+
 def nutrition(items):
     values = {}
     for item in items or []:
@@ -92,10 +108,15 @@ def nutrition(items):
         issues.append("Invalid protein")
     elif kcal is not None and (4 * protein > kcal + max(3, kcal * 0.05) or (kcal == 0 and protein)):
         issues.append("Protein exceeds energy")
+    fat = values.get("fat")
+    if not issues:
+        # Compare independently reported units only, never the kJ fallback with itself.
+        reported_kj = values.get("energy-kj") if "energy-kcal" in values else None
+        issues.extend(consistency_issues(kcal, reported_kj, protein, fat))
     return (
         kcal,
         protein,
-        values.get("fat"),
+        fat,
         values.get("carbohydrates"),
         values.get("sugars"),
         ", ".join(issues),

@@ -156,8 +156,12 @@ def refresh(raw, dest, previous, *, full=False, parent_run=None):
     if previous.is_file():
         with closing(sqlite3.connect(previous.resolve().as_uri() + "?mode=ro", uri=True)) as db:
             old = dict(db.execute("SELECT key, value FROM metadata"))
-    if old.get("schema_version") != str(SCHEMA_VERSION) or old.get("country") != COUNTRY:
+    if old.get("country") != COUNTRY:
         previous = None
+    elif old.get("schema_version") != str(SCHEMA_VERSION):
+        # Older snapshots need a full nutrition pass but share the coverage tables.
+        if old.get("schema_version") not in {"1", "2"}:
+            previous = None
     elif not full and old["last_full"][:7] == datetime.now(UTC).strftime("%Y-%m"):
         with fetch("index.txt") as response:
             windows = pending(response.read().decode(), int(old["cursor"]))

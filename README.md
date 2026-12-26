@@ -4,10 +4,12 @@
 
 Explore protein and calories in products reported for sale in Austria. Pick a category,
 search a product, brand or barcode, then select a dot to inspect the product and its
-Open Food Facts entry. The orange line connects the Pareto frontier. Only products
+Open Food Facts entry. The category picker counts only comparable products and
+hides empty categories. The orange line connects the Pareto frontier. Only products
 with more than 0 g of protein qualify. Zero-protein products remain visible in
-**All products** and appear in its CSV export with `frontier=false`. A product drops
-off the frontier if another has at least as much protein and at most as many calories,
+**All products** and appear in its CSV export with `frontier=false`.
+A product drops off the frontier if another eligible product has at least
+as much protein and at most as many calories,
 with a strict improvement in at least one measure. Exact ties share a dot and remain
 separate products in the list. Each frontier row highlights protein per 100 g
 of food or 100 ml of liquid. The last column shows protein per 100 kcal.
@@ -151,8 +153,20 @@ The chart omits obsolete records and products with the following issues.
 - Source errors about as-sold energy values or protein.
 - The observed conflicting classification as both milk and pickled cucumbers.
 
-Other source warnings remain available for review. These checks cannot catch all
-incorrect labels or categories. Verify surprising results at the linked product.
+Three consistency checks also exclude products from the chart, search results
+and selection CSV. Each check uses the as-sold values and skips missing inputs.
+The thresholds allow for rounding and are heuristics.
+
+- When both kcal and kJ are reported, convert kJ to kcal by dividing by 4.184.
+  Flag differences greater than both 10 kcal and 20% of the larger value.
+- Flag estimated protein energy (4 kcal/g) above 125% of reported calories.
+  This catches low-calorie products within the chart's 3 kcal allowance.
+- Flag estimated energy from protein and fat (4 and 9 kcal/g respectively)
+  exceeding total calories by more than the larger of 10 kcal and 15% of total calories.
+
+SQLite and the full `products.csv` retain excluded records with `comparable=0`
+and the reasons in `issues`. Other source warnings remain available for review.
+Verify surprising results at the linked product.
 
 ## Export and local data
 

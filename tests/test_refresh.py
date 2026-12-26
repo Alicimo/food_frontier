@@ -96,7 +96,24 @@ def test_nutrient_bases():
     assert nutrition(refresh.nutrients(row))[:2] == (500, None)
 
 
-@pytest.mark.parametrize("reason", ["month", "forced", "gap"])
+def test_delta_updates_comparability(tmp_path, monkeypatch):
+    raw, site = tmp_path / "raw", tmp_path / "dist"
+    sample(raw, site)
+    previous = site / "food.sqlite"
+    suspect = change("001", 3)
+    suspect["nutrition"]["aggregated_set"]["nutrients"]["energy-kj"] = {"value": 500}
+    for window, row, flagged in [((2, 3), suspect, True), ((3, 4), change("001", 4), False)]:
+        feed(monkeypatch, {window: [row]})
+        refresh.refresh(raw, site, previous)
+        with closing(sqlite3.connect(previous)) as db:
+            comparable, issues = db.execute(
+                "SELECT comparable, issues FROM products WHERE barcode='001'"
+            ).fetchone()
+            assert comparable == (not flagged)
+            assert ("kcal and kJ" in issues) == flagged
+
+
+@pytest.mark.parametrize("reason", ["month", "forced", "gap", "1", "2"])
 def test_full_reconciliation(tmp_path, monkeypatch, reason):
     raw, site = tmp_path / "raw", tmp_path / "dist"
     sample(raw, site)
@@ -104,6 +121,11 @@ def test_full_reconciliation(tmp_path, monkeypatch, reason):
     if reason == "month":
         with closing(sqlite3.connect(previous)) as db, db:
             db.execute("UPDATE metadata SET value='2020-01-01' WHERE key='last_full'")
+    if reason in {"1", "2"}:
+        with closing(sqlite3.connect(previous)) as db, db:
+            db.execute("UPDATE metadata SET value=? WHERE key='schema_version'", (reason,))
+            if reason == "2":
+                db.execute("ALTER TABLE products ADD COLUMN frontier_warning TEXT DEFAULT ''")
     fetched = feed(monkeypatch, {(2, 4): [change("004", 3)], (5, 7): [change("012", 7)]})
 
     def download(directory):

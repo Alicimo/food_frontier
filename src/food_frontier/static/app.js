@@ -66,8 +66,10 @@ function init(data) {
     count: 0,
   }));
   products = data.products
-    .map(([code, name, brand, quantity, kcal, protein, stores, obsolete, issues, tags]) => {
-      if (!obsolete) for (const id of tags) categories[id].count++;
+    .map(([code, name, brand, quantity, kcal, protein, stores, obsolete, issues, tags, warning]) => {
+      // Older snapshots stored consistency issues separately after the category IDs.
+      issues ||= warning;
+      if (!obsolete && !issues) for (const id of tags) categories[id].count++;
       return {
         code,
         name,
@@ -84,13 +86,15 @@ function init(data) {
       };
     })
     .filter((p) => !p.obsolete);
+  const comparableCount = products.filter((p) => !p.issues).length;
+  categories = categories.filter((c) => c.count > 0);
   categories.sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   categories.unshift({
     id: -1,
     tag: "all",
     label: "All categories",
     match: "all categories",
-    count: products.length,
+    count: comparableCount,
   });
   $("quick").append(node("span", "Quick picks"));
   for (const key of offered.keys()) {
@@ -101,7 +105,7 @@ function init(data) {
     $("quick").append(el);
   }
   $("stamp").textContent =
-    fmt(meta.products) + " products · " + (meta.snapshot || meta.built).slice(0, 10);
+    fmt(comparableCount) + " products · " + (meta.snapshot || meta.built).slice(0, 10);
   $("category").disabled = false;
   $("loading").hidden = true;
   $("explorer").hidden = false;
@@ -451,7 +455,11 @@ $("about").onclick = () =>
     ),
     node(
       "p",
-      "Community records can include unusual category assignments or outdated products. Missing or suspect nutrition is excluded from comparisons. Check the original label before relying on a result.",
+      "We exclude products with inconsistent calorie, protein or fat values. Category counts include only comparable products. Products with zero protein appear in All products and never qualify for the frontier.",
+    ),
+    node(
+      "p",
+      "Community records can include unusual categories or outdated products. We omit entries with missing or invalid comparison data. Check the original label before relying on a result.",
     ),
   );
 try {

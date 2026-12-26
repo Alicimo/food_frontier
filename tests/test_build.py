@@ -130,6 +130,58 @@ def test_nutrition():
     assert nutrition([{"name": "proteins", "100g": None, "prepared_100g": 10}])[1] is None
 
 
+@pytest.mark.parametrize(
+    "kcal,kj,protein,fat,expected",
+    [
+        (100, 523, 4, None, ""),  # 125 kcal, exactly 20% of the larger value apart
+        (100, 524, 4, None, "kcal and kJ"),
+        (100, 330, 4, None, "kcal and kJ"),
+        (10, 0, 1, None, ""),
+        (11, 0, 1, None, "kcal and kJ"),
+        (None, 418.4, 4, None, ""),
+        (4, None, 1.25, None, ""),
+        (4, None, 1.26, None, "Protein is too high"),
+        (100, None, 4, 11, ""),
+        (100, None, 4, 11.1, "Protein and fat"),
+        (12, None, 1, 2, ""),
+        (11, None, 1, 2, "Protein and fat"),
+    ],
+)
+def test_consistency_thresholds(kcal, kj, protein, fat, expected):
+    *_, issues = nutrition(
+        [
+            {"name": "energy-kcal", "100g": kcal},
+            {"name": "energy-kj", "100g": kj},
+            {"name": "proteins", "100g": protein},
+            {"name": "fat", "100g": fat},
+        ]
+    )
+    assert expected in issues if expected else not issues
+
+
+def test_inconsistent_products_retained_for_audit(tmp_path):
+    raw, dest = tmp_path / "raw", tmp_path / "site"
+    coffee = product("001", "Coffee", 1, 1)
+    coffee["nutriments"].extend(
+        [
+            {"name": "energy-kj", "100g": 1656.4},
+            {"name": "fat", "100g": 15.4},
+        ]
+    )
+    fixture(raw, [coffee, product("002", "Good", 60, 4)])
+    stats = build(raw, dest)
+    assert stats["comparable"] == stats["excluded_quality"] == 1
+    with (dest / "products.csv").open() as f:
+        row = next(csv.DictReader(f))
+    issues = row["issues"]
+    assert row["barcode"] == "001" and row["comparable"] == "0"
+    assert (
+        "kcal and kJ" in issues and "Protein is too high" in issues and "Protein and fat" in issues
+    )
+    data = json.loads((dest / "products.js").read_text().removeprefix("const foodSnapshot = "))
+    assert data["products"][0][8] == issues
+
+
 def test_quality_filter(tmp_path):
     raw, dest = tmp_path / "raw", tmp_path / "site"
     flagged = product("002", "Bad kcal", 16, 3.8)
