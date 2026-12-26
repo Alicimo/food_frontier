@@ -13,8 +13,8 @@ function button(text, fn, cls) {
   el.onclick = fn;
   return el;
 }
-function link(text, url) {
-  const el = node("a", text, "link");
+function link(text, url, cls) {
+  const el = node("a", text + " ↗", cls);
   el.href = url;
   el.target = "_blank";
   el.rel = "noopener";
@@ -368,15 +368,66 @@ function modal(title, ...content) {
   $("modal").scrollTop = 0;
 }
 const url = (p) => "https://world.openfoodfacts.org/product/" + encodeURIComponent(p.code);
+
+// Match complete brand names only. A brand suggests a search, never stock.
+const brandKey = (name) => normalized(name).replace(/[^\p{L}\p{N}]/gu, "");
+const shops = new Map();
+for (const [shop, brands] of Object.entries({
+  BILLA: ["BILLA Bio", "BILLA Immer Gut", "Clever", "Ja! Natürlich"],
+  SPAR: ["SPAR Natur*pur", "SPAR Premium", "SPAR Enjoy", "SPAR Veggie", "S-Budget"],
+  HOFER: ["Milfina", "Crane", "Zurück zum Ursprung"],
+  Lidl: ["Milbona"],
+  PENNY: [],
+  dm: ["dmBio"],
+})) {
+  for (const brand of [shop, ...brands]) shops.set(brandKey(brand), shop);
+}
+
+function preisrunter(term, market) {
+  const params = new URLSearchParams({ s: term });
+  if (market) params.set("markets", market.toLowerCase());
+  return "https://preisrunter.at/suche/?" + params;
+}
+
+function shopping(p) {
+  const brands = (p.brand || "")
+    .split(",")
+    .map((b) => b.trim())
+    .filter(Boolean);
+  const brand = brands[0];
+  const hasName = p.name !== p.code;
+  const addBrand = hasName && brand && !brandKey(p.name).includes(brandKey(brand));
+  const query = addBrand ? brand + " " + p.name : p.name;
+  const shop = brands.map((b) => shops.get(brandKey(b))).find(Boolean);
+
+  const section = node("section", null, "shopping");
+  section.append(node("h3", "Find on Preisrunter"));
+  if (p.stores?.trim()) {
+    section.append(node("p", "Reported stores · " + p.stores));
+  } else if (shop) {
+    const suggestion = node("p", "Suggested by brand · ");
+    suggestion.append(link(shop, preisrunter(query, shop)));
+    section.append(suggestion);
+  }
+  const actions = node("div", null, "actions");
+  if (hasName) actions.append(link("Search by name", preisrunter(query), "link"));
+  actions.append(link("Search by barcode", preisrunter(p.code), hasName ? "secondary" : "link"));
+  const fallback = node("p", "Local stock may vary. ");
+  const q = [query, p.quantity, "Österreich"].filter(Boolean).join(" ");
+  fallback.append(link("Search Google", "https://www.google.com/search?" + new URLSearchParams({ q })));
+  section.append(actions, fallback);
+  return section;
+}
+
 function details(p) {
   modal(
     p.name,
     node("p", [p.brand, p.quantity].filter(Boolean).join(" · ")),
     node("strong", fmt(p.kcal) + " kcal · " + fmt(p.protein) + " g protein per 100 g or 100 ml"),
     node("p", p.ratio == null ? "" : fmt(p.ratio) + " g of protein per 100 kcal"),
-    node("p", p.stores ? "Reported stores · " + p.stores : "No stores listed"),
+    shopping(p),
     node("p", "Barcode · " + p.code),
-    link("View on Open Food Facts ↗", url(p)),
+    link("View on Open Food Facts", url(p)),
   );
 }
 $("about").onclick = () =>

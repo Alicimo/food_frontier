@@ -12,6 +12,19 @@ with a strict improvement in at least one measure. Exact ties share a dot and re
 separate products in the list. Each frontier row highlights protein per 100 g
 of food or 100 ml of liquid. The last column shows protein per 100 kcal.
 
+## Find a product in stores
+
+Select a dot or a frontier row to search [Preisrunter](https://preisrunter.at/suche/)
+by brand and product name or by barcode. If the name is missing, only the barcode
+search appears. The Google fallback includes the pack size when known and
+“Österreich” to help find Austrian listings.
+
+The dialog shows reported stores when available. Otherwise, a recognized
+private label offers a store-specific Preisrunter search. These suggestions
+come from the brand list in `src/food_frontier/static/app.js`. All product links
+are generated locally and open in a new tab. Search results can include other
+variants and do not confirm local stock.
+
 ## Run locally
 
 With [uv](https://docs.astral.sh/uv/) installed, run from the project root.

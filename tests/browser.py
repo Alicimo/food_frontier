@@ -7,9 +7,40 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
 from test_build import product, sample
+
+
+def check_shopping(page):
+    dialog = page.locator("dialog")
+
+    def search(label):
+        link = dialog.get_by_role("link", name=label)
+        assert link.get_attribute("target") == "_blank"
+        url = urlsplit(link.get_attribute("href"))
+        assert (url.scheme, url.netloc, url.path) == ("https", "preisrunter.at", "/suche/")
+        return parse_qs(url.query)
+
+    assert "Reported stores · Spar" in dialog.inner_text()
+    assert "Suggested by brand" not in dialog.inner_text()
+    assert search("Search by name") == {"s": ["Alm Milch"]}
+    assert search("Search by barcode") == {"s": ["007"]}
+    page.keyboard.press("Escape")
+    page.locator("#quick").get_by_text("Cheese", exact=True).click()
+    page.locator("#best button").first.click()
+    assert "Suggested by brand" in dialog.inner_text()
+    assert search("BILLA") == {"s": ["Clever Käse & Kräuter"], "markets": ["billa"]}
+    assert search("Search by name") == {"s": ["Clever Käse & Kräuter"]}
+    assert search("Search by barcode") == {"s": ["000014"]}
+    google = dialog.get_by_role("link", name="Search Google").get_attribute("href")
+    assert parse_qs(urlsplit(google).query) == {"q": ["Clever Käse & Kräuter 200 g Österreich"]}
+    page.keyboard.press("Escape")
+    page.locator("#best button").last.click()
+    assert "Suggested by brand" not in dialog.inner_text()
+    assert "Search by name" not in dialog.inner_text()
+    assert search("Search by barcode") == {"s": ["000015"]}
 
 
 def check(browser, root, mobile, real):
@@ -102,7 +133,10 @@ def check(browser, root, mobile, real):
         page.keyboard.press("Enter")
         assert page.locator("#chosen").inner_text() == "Milk"
         page.locator("#best button").first.click()
-        assert "openfoodfacts.org/product/" in page.locator("dialog a").first.get_attribute("href")
+        source = page.get_by_role("link", name="View on Open Food Facts")
+        assert "openfoodfacts.org/product/" in source.get_attribute("href")
+        if not real:
+            check_shopping(page)
         page.keyboard.press("Escape")
         page.goto((root / "index.html").resolve().as_uri())
         page.wait_for_selector("#explorer:not([hidden])")
@@ -111,6 +145,9 @@ def check(browser, root, mobile, real):
             page.set_viewport_size({"width": 320, "height": 720})
             assert page.locator("#export").bounding_box()["height"] <= 42
             assert page.evaluate("document.body.scrollWidth <= innerWidth")
+            page.locator("#best button").first.click()
+            assert page.locator("dialog").evaluate("d => d.scrollWidth <= d.clientWidth")
+            assert page.get_by_role("link", name="Search by barcode").is_visible()
         assert not errors, errors
         page.close()
         server.shutdown()
@@ -123,7 +160,14 @@ if __name__ == "__main__":
         sample(
             Path(tmp) / "raw",
             dest,
-            extra_products=[product("012", "Zero", 0, 0), product("013", "Zero Plus", 12, 0)],
+            extra_products=[
+                product("012", "Zero", 0, 0),
+                product("013", "Zero Plus", 12, 0),
+                product("000014", "Clever Käse & Kräuter", 80, 8, ("en:cheeses",))
+                | {"brands": "clever, Other", "stores": None},
+                product("000015", "", 100, 10, ("en:cheeses",))
+                | {"product_name": [], "brands": None, "stores": None},
+            ],
         )
         for root in [*map(Path, sys.argv[1:]), dest]:
             for mobile in (False, True):

@@ -116,7 +116,8 @@ nav {
   background: linear-gradient(#e7444c 33%, white 33% 67%, #e7444c 67%);
 }
 .primary,
-.link {
+.link,
+.secondary {
   border-radius: 9px;
   padding: 9px 15px;
   border: 1px solid var(--line);
@@ -480,9 +481,33 @@ dialog p {
   margin-block: 12px;
   overflow-wrap: anywhere;
 }
-dialog a {
-  display: inline-block;
-  margin: 7px 10px 3px 0;
+.shopping {
+  margin-top: 20px;
+  padding-block: 18px;
+  border-block: 1px solid var(--line);
+}
+.shopping h3 {
+  font-size: 16px;
+}
+.shopping p {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 10px;
+}
+.actions a {
+  flex: auto;
+  text-align: center;
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+.secondary:hover {
+  background: var(--mint);
 }
 dialog .rank,
 dialog .item {
