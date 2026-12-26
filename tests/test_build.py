@@ -44,7 +44,7 @@ def fixture(raw, rows):
         conn.table("sample").write_parquet(str(raw / "food.parquet"))
 
 
-def sample(raw, dest):
+def sample(raw, dest, *, extra_products=()):
     fixture(
         raw,
         [
@@ -60,6 +60,7 @@ def sample(raw, dest):
             product("009", "Früher", 40, 8, obsolete=True),
             product("010", "Fehler", 5, 15),
             product("011", "", 92, 4, ()),
+            *extra_products,
         ],
     )
     return build(raw, dest)

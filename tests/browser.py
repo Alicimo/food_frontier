@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import sync_playwright
-from test_build import sample
+from test_build import product, sample
 
 
 def check(browser, root, mobile, real):
@@ -38,7 +38,7 @@ def check(browser, root, mobile, real):
         print(root, mobile, initial, winners)
         assert 0 < winners < initial
         if not real:
-            assert (initial, winners) == (5, 3)
+            assert (initial, winners) == (7, 3)
             assert page.locator("#best strong").all_text_contents() == ["4 g", "10 g", "10 g"]
             assert page.locator("#best .ratio").all_text_contents() == ["8 g", "16.67 g", "16.67 g"]
             assert page.locator("#best b").all_text_contents() == ["Naturjoghurt", "Skyr", "Skyr 2"]
@@ -63,6 +63,9 @@ def check(browser, root, mobile, real):
             selection = list(csv.DictReader(f))
             assert len(selection) == initial
             assert sum(p["frontier"] == "true" for p in selection) == winners
+            if not real:
+                zeros = [p for p in selection if float(p["protein_g_100"]) == 0]
+                assert len(zeros) == 2 and all(p["frontier"] == "false" for p in zeros)
         page.click("#only")
         assert count("#total") == winners
         assert count("#plotCount") == winners
@@ -71,6 +74,17 @@ def check(browser, root, mobile, real):
         with open(pending.value.path()) as f:
             selection = list(csv.DictReader(f))
             assert len(selection) == winners and all(p["frontier"] == "true" for p in selection)
+            assert all(float(p["protein_g_100"]) > 0 for p in selection)
+        if not real:
+            page.fill("#query", "Zero")
+            assert count("#total") == count("#plotCount") == 0
+            assert "0 g of protein" in page.locator("#chart").inner_text()
+            assert page.locator("#export").is_disabled()
+            page.click("#all")
+            assert count("#plotCount") == 2
+            assert count("#total") == 0
+            page.fill("#query", "Zero Plus")
+            assert count("#plotCount") == 1 and count("#total") == 0
         page.click("#all")
         page.fill("#query", "no product with this name 0x0000")
         assert count("#plotCount") == 0
@@ -106,7 +120,11 @@ if __name__ == "__main__":
     with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
         browser = pw.chromium.launch()
         dest = Path(tmp) / "site"
-        sample(Path(tmp) / "raw", dest)
+        sample(
+            Path(tmp) / "raw",
+            dest,
+            extra_products=[product("012", "Zero", 0, 0), product("013", "Zero Plus", 12, 0)],
+        )
         for root in [*map(Path, sys.argv[1:]), dest]:
             for mobile in (False, True):
                 check(browser, root, mobile, root != dest)

@@ -4,7 +4,9 @@
 
 Explore protein and calories in products reported for sale in Austria. Pick a category,
 search a product, brand or barcode, then select a dot to inspect the product and its
-Open Food Facts entry. The orange line connects the Pareto frontier. A product drops
+Open Food Facts entry. The orange line connects the Pareto frontier. Only products
+with more than 0 g of protein qualify. Zero-protein products remain visible in
+**All products** and appear in its CSV export with `frontier=false`. A product drops
 off the frontier if another has at least as much protein and at most as many calories,
 with a strict improvement in at least one measure. Exact ties share a dot and remain
 separate products in the list. Each frontier row highlights protein per 100 g

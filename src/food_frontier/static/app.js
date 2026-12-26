@@ -40,7 +40,8 @@ const offered = new Map([
 // with the latest improvement may share its place on the frontier.
 function frontier(products) {
   const result = [];
-  for (const p of [...products].sort((a, b) => a.kcal - b.kcal || b.protein - a.protein)) {
+  const candidates = products.filter((p) => p.protein > 0);
+  for (const p of candidates.sort((a, b) => a.kcal - b.kcal || b.protein - a.protein)) {
     const last = result.at(-1);
     if (!last || p.protein > last.protein || (p.kcal === last.kcal && p.protein === last.protein))
       result.push(p);
@@ -203,7 +204,7 @@ function update() {
   $("export").disabled = !shown.length;
   $("best").replaceChildren(...line.map(productRow));
   $("best").scrollTop = 0;
-  plot(shown, line);
+  plot(shown, line, valid.length);
 }
 
 function productRow(p) {
@@ -223,11 +224,13 @@ function productRow(p) {
   return row;
 }
 
-function plot(points, line) {
+function plot(points, line, comparableCount) {
   const chart = $("chart");
   if (!points.length) {
     Plotly.purge(chart);
-    chart.textContent = "No comparable products. Try another category or search.";
+    chart.textContent = comparableCount
+      ? "All matching products have 0 g of protein. Choose All products to see them."
+      : "No comparable products. Try another category or search.";
     $("reset").disabled = true;
     return;
   }
