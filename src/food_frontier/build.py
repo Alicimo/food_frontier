@@ -7,7 +7,7 @@ import shutil
 import sqlite3
 import tempfile
 from collections import Counter
-from contextlib import closing
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -18,6 +18,7 @@ from plotly.offline import get_plotlyjs
 from .download import SOURCE
 
 COUNTRY = "en:austria"
+SCHEMA_VERSION = 1
 SCHEMA = """
 PRAGMA foreign_keys=ON;
 CREATE TABLE products (
@@ -33,6 +34,13 @@ CREATE TABLE product_categories (
     PRIMARY KEY (barcode, tag)
 ) WITHOUT ROWID;
 CREATE INDEX category_lookup ON product_categories(tag, barcode);
+CREATE TABLE full_barcodes (barcode TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE applied_deltas (start INTEGER, end INTEGER PRIMARY KEY, filename TEXT NOT NULL);
+CREATE TABLE coverage_history (
+    comparison_start TEXT, comparison_end TEXT, baseline_products INTEGER,
+    new_since_full INTEGER, left_austria INTEGER, absent_globally INTEGER,
+    removed_at_refresh INTEGER
+);
 CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -98,27 +106,75 @@ def label(tag):
     return tag.split(":", 1)[-1].replace("-", " ").capitalize()
 
 
+def insert_product(
+    db,
+    code,
+    names,
+    brand,
+    quantity,
+    stores,
+    categories,
+    items,
+    obsolete,
+    modified,
+    errors,
+    warnings,
+):
+    kcal, protein, fat, carbs, sugars, issues = nutrition(items)
+    if not issues and any(
+        tag.startswith("en:nutrition-packaging-as-sold-")
+        and ("energy-value" in tag or "proteins" in tag)
+        for tag in errors or []
+        if tag
+    ):
+        issues = "Source nutrition error"
+    # A misclassified jar of pickles otherwise appears on the milk frontier.
+    if not issues and {"en:milks", "en:pickled-cucumbers"}.issubset(categories or []):
+        issues = "Conflicting categories"
+    flags = [
+        f"{kind}:{tag}"
+        for kind, group in (("error", errors), ("warning", warnings))
+        for tag in group or []
+        if tag
+    ]
+    db.execute(
+        "INSERT INTO products VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            code,
+            display_name(names, code),
+            brand,
+            quantity,
+            kcal,
+            protein,
+            fat,
+            carbs,
+            sugars,
+            stores,
+            int(bool(obsolete)),
+            issues,
+            " | ".join(flags),
+            "https://world.openfoodfacts.org/product/" + quote(code, safe=""),
+            modified,
+        ),
+    )
+    for tag in sorted(set(filter(None, categories or []))):
+        db.execute("INSERT OR IGNORE INTO categories VALUES (?,?)", (tag, label(tag)))
+        db.execute("INSERT INTO product_categories VALUES (?,?)", (code, tag))
+
+
 def populate(db, path):
     db.executescript(SCHEMA)
     seen = set()
-    tags = set()
     stats = Counter()
     with duckdb.connect(config={"threads": 4, "memory_limit": "2GB"}) as engine:
+        # The Hub publication time can be hours later than the underlying export.
+        stats["cursor"] = engine.execute(
+            "SELECT max(last_modified_t) FROM read_parquet(?)", [str(path)]
+        ).fetchone()[0]
         result = engine.execute(SELECT, [str(path), COUNTRY])
         while rows := result.fetchmany(1000):
-            for (
-                code,
-                names,
-                brand,
-                quantity,
-                stores,
-                categories,
-                items,
-                obsolete,
-                modified,
-                errors,
-                warnings,
-            ) in rows:
+            for row in rows:
+                code = row[0]
                 stats["matched"] += 1
                 if not code:
                     stats["missing_barcode"] += 1
@@ -127,57 +183,24 @@ def populate(db, path):
                     stats["duplicates"] += 1
                     continue
                 seen.add(code)
-                kcal, protein, fat, carbs, sugars, issues = nutrition(items)
-                if not issues and any(
-                    tag.startswith("en:nutrition-packaging-as-sold-")
-                    and ("energy-value" in tag or "proteins" in tag)
-                    for tag in errors or []
-                    if tag
-                ):
-                    issues = "Source nutrition error"
-                # A misclassified jar of pickles otherwise appears on the milk frontier.
-                if not issues and {"en:milks", "en:pickled-cucumbers"}.issubset(categories or []):
-                    issues = "Conflicting categories"
-                flags = [
-                    f"{kind}:{tag}"
-                    for kind, group in (("error", errors), ("warning", warnings))
-                    for tag in group or []
-                    if tag
-                ]
-                db.execute(
-                    "INSERT INTO products VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                    (
-                        code,
-                        display_name(names, code),
-                        brand,
-                        quantity,
-                        kcal,
-                        protein,
-                        fat,
-                        carbs,
-                        sugars,
-                        stores,
-                        int(bool(obsolete)),
-                        issues,
-                        " | ".join(flags),
-                        "https://world.openfoodfacts.org/product/" + quote(code, safe=""),
-                        modified,
-                    ),
-                )
-                for tag in sorted(set(filter(None, categories or []))):
-                    if tag not in tags:
-                        db.execute("INSERT INTO categories VALUES (?,?)", (tag, label(tag)))
-                        tags.add(tag)
-                    db.execute("INSERT INTO product_categories VALUES (?,?)", (code, tag))
-    if not seen or not tags:
+                insert_product(db, *row)
+    db.execute("INSERT INTO full_barcodes SELECT barcode FROM products")
+    return dict(stats)
+
+
+def counts(db):
+    stats = {
+        "products": db.execute("SELECT count(*) FROM products").fetchone()[0],
+        "categories": db.execute("SELECT count(*) FROM categories").fetchone()[0],
+    }
+    if not stats["products"] or not stats["categories"]:
         raise ValueError("No Austrian products or categories found. Check snapshot format.")
-    stats.update(products=len(seen), categories=len(tags))
     stats["comparable"], stats["obsolete"], stats["excluded_quality"] = db.execute(
         "SELECT sum(comparable), sum(obsolete), sum(issues!='' AND NOT obsolete) FROM products"
     ).fetchone()
     if not stats["comparable"]:
         raise ValueError("No comparable products. Check nutritional fields.")
-    return dict(stats)
+    return stats
 
 
 def export(db, out, meta):
@@ -205,32 +228,14 @@ def export(db, out, meta):
     )
 
 
-def build(raw: Path, dest: Path):
-    path = raw / "food.parquet"
-    snapshot = raw / "snapshot.json"
-    meta = json.loads(snapshot.read_text()) if snapshot.exists() else {"source": SOURCE}
-    if meta.get("bytes", path.stat().st_size) != path.stat().st_size:
-        raise ValueError("Snapshot size mismatch. Run download again.")
-    meta.update(
-        built=datetime.now(UTC).isoformat(),
-        country=COUNTRY,
-        license="Open Food Facts contributors, ODbL 1.0",
-    )
+@contextmanager
+def site_directory(dest: Path):
+    """Stage data with the current frontend and replace the old site only on success."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
         out = Path(temp) / "new"
         shutil.copytree(Path(__file__).with_name("static"), out)
-        print(f"Extracting {COUNTRY} products from {path}", flush=True)
-        with closing(sqlite3.connect(out / "food.sqlite")) as db:
-            with db:
-                meta.update(populate(db, path))
-                db.executemany("INSERT INTO metadata VALUES (?,?)", meta.items())
-            if (
-                db.execute("PRAGMA integrity_check").fetchone() != ("ok",)
-                or db.execute("PRAGMA foreign_key_check").fetchone()
-            ):
-                raise ValueError("SQLite validation failed")
-            export(db, out, meta)
+        yield out
         (out / "plotly.js").write_text(get_plotlyjs())
         previous = Path(temp) / "previous"
         if dest.exists():
@@ -241,5 +246,105 @@ def build(raw: Path, dest: Path):
             if previous.exists():
                 previous.rename(dest)
             raise
+
+
+def assemble(snapshot: Path, dest: Path):
+    """Use only the three data files, never frontend assets from an older build."""
+    with site_directory(dest) as out:
+        for name in ("food.sqlite", "products.csv", "products.js"):
+            source = snapshot / name
+            if not source.is_file() or source.stat().st_size == 0:
+                raise ValueError(f"Missing or empty snapshot file: {source}")
+            shutil.copyfile(source, out / name)
+
+
+@contextmanager
+def database_site(dest, meta, previous=None):
+    """Update a staged database and publish its exports together after validation."""
+    with site_directory(dest) as out:
+        database = out / "food.sqlite"
+        if previous is not None:
+            shutil.copyfile(previous, database)
+        with closing(sqlite3.connect(database)) as db:
+            db.execute("PRAGMA foreign_keys=ON")
+            with db:
+                yield db
+                meta.update(counts(db))
+                db.execute("DELETE FROM metadata")
+                db.executemany("INSERT INTO metadata VALUES (?,?)", meta.items())
+            if (
+                db.execute("PRAGMA integrity_check").fetchone() != ("ok",)
+                or db.execute("PRAGMA foreign_key_check").fetchone()
+            ):
+                raise ValueError("SQLite validation failed")
+            export(db, out, meta)
     print(json.dumps(meta, indent=2))
+
+
+def compare_full(db, previous, path, meta):
+    """Classify losses from the last full Austrian cohort, including intervening deltas."""
+    with closing(sqlite3.connect(previous.as_uri() + "?mode=ro", uri=True)) as old:
+        baseline = {row[0] for row in old.execute("SELECT barcode FROM full_barcodes")}
+        prior = {row[0] for row in old.execute("SELECT barcode FROM products")}
+        old_meta = dict(old.execute("SELECT key, value FROM metadata"))
+        db.executemany(
+            "INSERT INTO coverage_history VALUES (?,?,?,?,?,?,?)",
+            old.execute("SELECT * FROM coverage_history"),
+        )
+    if meta["cursor"] < int(old_meta["cursor"]):
+        raise ValueError("Full export predates the previous update. Keep the existing snapshot.")
+    current = {row[0] for row in db.execute("SELECT barcode FROM products")}
+    lost = baseline - current
+    elsewhere = 0
+    if lost:
+        with duckdb.connect() as engine:
+            elsewhere = engine.execute(
+                "SELECT count(DISTINCT code) FROM read_parquet(?) WHERE code IN (FROM unnest(?))",
+                [str(path), list(lost)],
+            ).fetchone()[0]
+    comparison = {
+        "comparison_start": old_meta["base_snapshot"],
+        "comparison_end": meta["base_snapshot"],
+        "baseline_products": len(baseline),
+        "new_since_full": len(current - baseline),
+        "left_austria": elsewhere,
+        "absent_globally": len(lost) - elsewhere,
+        "removed_at_refresh": len(prior - current),
+    }
+    db.execute(
+        """INSERT INTO coverage_history VALUES (
+            :comparison_start, :comparison_end, :baseline_products, :new_since_full,
+            :left_austria, :absent_globally, :removed_at_refresh
+        )""",
+        comparison,
+    )
+    return comparison
+
+
+def build(raw: Path, dest: Path, *, previous=None, parent_run=None):
+    path = raw / "food.parquet"
+    snapshot = raw / "snapshot.json"
+    meta = json.loads(snapshot.read_text()) if snapshot.exists() else {"source": SOURCE}
+    if meta.get("bytes", path.stat().st_size) != path.stat().st_size:
+        raise ValueError("Snapshot size mismatch. Run download again.")
+    now = datetime.now(UTC).isoformat()
+    meta.setdefault("snapshot", now)
+    meta.update(
+        built=now,
+        last_full=now,
+        base_snapshot=meta["snapshot"],
+        schema_version=SCHEMA_VERSION,
+        refresh_type="full",
+        country=COUNTRY,
+        license="Open Food Facts contributors, ODbL 1.0",
+    )
+    if parent_run:
+        meta["parent_run"] = parent_run
+    with database_site(dest, meta) as db:
+        print(f"Extracting {COUNTRY} products from {path}", flush=True)
+        meta.update(populate(db, path))
+        if not meta["cursor"] or meta["cursor"] > datetime.now(UTC).timestamp():
+            raise ValueError("Invalid modification time in full export.")
+        if previous is not None:
+            meta.update(compare_full(db, previous.resolve(), path, meta))
     return meta

@@ -6,7 +6,7 @@ from contextlib import closing
 import duckdb
 import pytest
 
-from food_frontier.build import build, nutrition
+from food_frontier.build import assemble, build, nutrition
 
 AT = "en:austria"
 DE = "en:germany"
@@ -101,6 +101,23 @@ def test_build(tmp_path):
     assert (
         json.loads((dest / "products.js").read_text().removeprefix("const foodSnapshot = ")) == data
     )
+
+
+def test_assemble(tmp_path):
+    snapshot, site = tmp_path / "snapshot", tmp_path / "site"
+    sample(tmp_path / "raw", snapshot)
+    (snapshot / "app.js").write_text("stale frontend")
+    (snapshot / "other").touch()
+    assemble(snapshot, site)
+    for name in ("food.sqlite", "products.csv", "products.js", "index.html", "plotly.js"):
+        assert (site / name).read_bytes() == (snapshot / name).read_bytes()
+    assert (site / "app.js").read_text() != "stale frontend"
+    assert not (site / "other").exists()
+
+    (snapshot / "products.csv").write_bytes(b"")
+    with pytest.raises(ValueError, match="products.csv"):
+        assemble(snapshot, site)
+    assert (site / "products.csv").stat().st_size > 0
 
 
 def test_nutrition():

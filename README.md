@@ -35,11 +35,82 @@ to reproduce a particular revision. No scheduled refresh is required.
 
 ## GitHub Pages
 
-[The Pages workflow](https://github.com/Alicimo/food_frontier/actions/workflows/pages.yml)
-runs on pushes to `main`, every Monday at 04:17 UTC, and on manual dispatch.
-It downloads the current snapshot, builds and tests the explorer, and publishes
-only the browser assets. Pull requests use the small offline fixture and do not deploy.
-A failed build leaves the previous site in place.
+[Refresh Austrian data](.github/workflows/refresh.yml) runs on Mondays at
+14:17 UTC or manually on `main`. The first successful refresh each UTC month
+builds from the global Parquet file. Other Mondays apply daily changes to
+the previous successful run's SQLite database. Each run tests and stores a
+complete `food.sqlite`, `products.csv` and `products.js` together in the
+`austrian-data` artifact for 90 days.
+
+[Test and deploy Food Frontier](.github/workflows/pages.yml) runs after a
+successful refresh, on pushes to `main`, and on manual dispatch. On `main`
+it combines the latest successful refresh with the current frontend, runs
+browser checks, and publishes only the browser assets. Pull requests and manual runs on
+other branches use the offline fixture and never deploy. Code pushes never
+download the global file. After changing extraction rules, select **Force a
+full Parquet refresh** to reprocess all products. Bump `SCHEMA_VERSION` in
+`build.py` for incompatible database changes.
+
+Before the first successful refresh, pushes run fixture checks and leave the
+live site in place. To seed the artifact immediately or recover an expired
+artifact, run **Refresh Austrian data** on `main` in Actions. A failed
+refresh leaves the previous successful snapshot available until it expires.
+To reproduce a deployment locally, extract the data artifact into `snapshot/`
+and run `uv run --locked food-frontier site snapshot`.
+
+### Incremental refreshes and removals
+
+Run `uv run --locked food-frontier refresh` locally to update from
+`dist/food.sqlite`. Pass `--previous snapshot/food.sqlite` to use a downloaded
+artifact or `--full` to force a new baseline. A missing or incompatible
+database triggers a full download. The separate `build` command remains offline.
+
+Open Food Facts [exports Parquet daily](https://github.com/openfoodfacts/openfoodfacts-exports).
+The [food file](https://huggingface.co/datasets/openfoodfacts/product-database/commits/main)
+typically changed near 11:30 UTC in December 2026. Its latest global product
+modification time seeds the first update, since repository publication can
+occur hours later. Each subsequent update starts at the end of the last
+processed window.
+
+The importer streams [daily gzip files](https://static.openfoodfacts.org/data/delta/index.txt)
+in order, skips previously covered timestamps, and removes products that
+lose their Austrian country tag. It uses the same as-sold nutrition basis
+as the [Parquet exporter](https://github.com/openfoodfacts/openfoodfacts-exports/blob/main/openfoodfacts_exports/exports/parquet/common.py).
+The feed retains about two weeks. A gap triggers a full download. A corrupt
+file or failed transfer stops publication and leaves the prior snapshot intact.
+
+The [daily export](https://github.com/openfoodfacts/openfoodfacts-server/blob/main/scripts/mongodb_dump.sh#L44-L64)
+only queries the active collection. Deleted products and those moved to
+the obsolete collection can disappear without an update. Each full rebuild
+compares the original Austrian barcodes from the previous full snapshot
+against the new global export. The Actions summary reports two groups.
+
+- `left_austria` counts barcodes still listed globally without the Austrian tag.
+- `absent_globally` counts barcodes missing from the active global export.
+  These may include deletions, obsolete products or barcode changes.
+
+These counts measure differences between snapshots. They cannot detect a
+product added and removed within the interval. `removed_at_refresh` counts
+rows from the immediately preceding database that the full rebuild removed,
+including changes during the final week. The SQLite `metadata` table records
+the source revision, full refresh date, update cursor and parent Actions run.
+`full_barcodes` preserves the baseline across increments and `applied_deltas`
+lists the processed windows since the last full refresh. Each new database
+carries forward the `coverage_history` table while the artifact chain is
+intact. To review whether a longer refresh interval would be reasonable, run
+this query on `food.sqlite`.
+
+```sql
+SELECT comparison_start, comparison_end, baseline_products,
+       left_austria, absent_globally,
+       round(100.0 * absent_globally / baseline_products, 3) AS absent_percent
+FROM coverage_history ORDER BY comparison_end DESC;
+```
+
+For an initial comparison, the [November 23, 2026 export](https://huggingface.co/datasets/openfoodfacts/product-database/commit/e49264ae39d1fb35f7abbc4915dbe715af06345b)
+had 22,782 Austrian barcodes. By the [December 25 export](https://huggingface.co/datasets/openfoodfacts/product-database/commit/a03ccdad44239d73e4d33f97c5fc3eef3d0372c3),
+591 barcodes had joined and five had left. Two of the five remained in
+the global food export and three (0.013% of the baseline) were absent.
 
 ## Data and coverage
 
@@ -74,7 +145,7 @@ incorrect labels or categories. Verify surprising results at the linked product.
 Select **Frontier only** to export just the Pareto subset. Import barcodes as
 text to preserve leading zeros.
 
-Local builds include three data files.
+Local builds and refresh artifacts include three data files.
 
 - `food.sqlite` is the canonical snapshot. It contains products, categories,
   product_categories and metadata, including source revision and build counts.

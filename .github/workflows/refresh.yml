@@ -1,0 +1,75 @@
+name: Refresh Austrian data
+
+on:
+  schedule:
+    # Allow time for the daily food.parquet publication around 11:30 UTC.
+    - cron: '17 14 * * 1'
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Force a full Parquet refresh
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: refresh-austrian-data
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: '3.13'
+      - run: uv run --locked pytest -q
+      - name: Restore the latest successful main refresh
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/restore-snapshot.sh
+      - name: Apply weekly changes or rebuild on the first run of the month
+        env:
+          HF_HUB_DOWNLOAD_TIMEOUT: '120'
+          PARENT_RUN: ${{ steps.previous.outputs.run_id }}
+          FORCE_FULL: ${{ inputs.full }}
+        run: |
+          args=(--previous snapshot/food.sqlite --parent-run "$PARENT_RUN")
+          if [[ "$FORCE_FULL" == true ]]; then args+=(--full); fi
+          uv run --locked food-frontier refresh "${args[@]}"
+      - name: Report changes in Austrian coverage
+        run: |
+          uv run --locked python - >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import sqlite3
+          db = sqlite3.connect("dist/food.sqlite")
+          m = dict(db.execute("SELECT key, value FROM metadata"))
+          print(f"## {m['refresh_type'].capitalize()} refresh · {m['products']} products")
+          if "baseline_products" in m:
+              print(f"Since {m['comparison_start'][:10]}, of {m['baseline_products']} Austrian barcodes")
+              print(f"- {m['left_austria']} remain in the global export without Austria")
+              print(f"- {m['absent_globally']} are absent globally (including possible deletions)")
+              print(f"\nThis rebuild removed {m['removed_at_refresh']} rows from the prior snapshot.")
+          elif "delta_files" in m:
+              print(f"Applied {m['delta_files']} files through {m['snapshot']}.")
+              print(f"Processed {m['added']} additions, {m['updated']} updates and {m['removed']} removals.")
+          PY
+      - run: uv run --locked --group browser playwright install --with-deps --only-shell chromium
+      - run: uv run --locked --group browser python tests/browser.py dist
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: austrian-data
+          path: |
+            dist/food.sqlite
+            dist/products.csv
+            dist/products.js
+          if-no-files-found: error
+          retention-days: 90
